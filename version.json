@@ -1,8 +1,8 @@
 {
-  "version": "2.1.77",
-  "buildNumber": 286,
-  "updatedAt": "2026-11-10",
-  "notes": "fix lõi lịch sử",
+  "version": "2.1.78",
+  "buildNumber": 287,
+  "updatedAt": "2026-11-19",
+  "notes": "Xoa thanh vien se xoa luon toan bo cac shop da phan cong cho thanh vien do",
   "files": [
     "main.js",
     "main-core.js",

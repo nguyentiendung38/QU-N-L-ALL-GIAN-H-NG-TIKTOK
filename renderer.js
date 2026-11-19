@@ -3045,13 +3045,22 @@ function renderMembersListModal() {
     const editBtn = mkBtn('✏️ Sửa / Chia shop', 'small', () => startEditMember(m));
 
     const delBtn = mkBtn('🗑 Xóa', 'small danger', async () => {
-      if (!confirm(`Xóa thành viên "${m.name}"?\n(Các gian hàng của họ vẫn được giữ nguyên, chỉ gỡ phân công của thành viên này.)`)) return;
+      // Dem so gian hang duoc phan cong cho thanh vien nay
+      const assignedShops = shops.filter(
+        (s) => Array.isArray(s.memberIds) && s.memberIds.includes(m.id)
+      );
+      const confirmMsg =
+        assignedShops.length > 0
+          ? `Xóa thành viên "${m.name}"?\n\n⚠️ Thành viên này đang được phân công ${assignedShops.length} gian hàng:\n${assignedShops.map((s) => '• ' + s.name).join('\n')}\n\nCác gian hàng trên sẽ bị XÓA HOÀN TOÀN khỏi hệ thống!`
+          : `Xóa thành viên "${m.name}"?`;
+      if (!confirm(confirmMsg)) return;
+
+      // Xoa thanh vien
       members = members.filter((x) => x.id !== m.id);
-      shops.forEach((s) => {
-        if (Array.isArray(s.memberIds)) {
-          s.memberIds = s.memberIds.filter((id) => id !== m.id);
-        }
-      });
+
+      // Xoa cac shop da phan cong cho thanh vien nay (chi xoa shop cua thanh vien nay, khong anh huong shop khac)
+      const shopIdsToDelete = new Set(assignedShops.map((s) => s.id));
+      shops = shops.filter((s) => !shopIdsToDelete.has(s.id));
       if (editingMemberId === m.id) resetMemberForm();
       await persistMembers();
       await persist();
@@ -3063,7 +3072,7 @@ function renderMembersListModal() {
       } catch {}
       renderMembersListModal();
       render();
-      toast(`🗑 Đã xóa thành viên ${m.name} và đồng bộ tức thì lên Cloud!`);
+      toast(`🗑 Đã xóa thành viên ${m.name} và ${shopIdsToDelete.size} gian hàng được phân công. Đã đồng bộ lên Cloud!`);
     });
 
     actions.append(viewAsMemberBtn, openAllMemberBtn, toggleGmvExtensionBtn, copyCredBtn, editBtn, delBtn);
