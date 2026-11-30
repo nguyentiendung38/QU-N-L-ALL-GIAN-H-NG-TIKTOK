@@ -1298,6 +1298,7 @@ function showLoginScreen() {
   }
   currentUser = null;
   document.body.classList.add('locked');
+  if ($('otaUpdateBanner')) $('otaUpdateBanner').classList.add('hidden');
   if ($('grid')) $('grid').innerHTML = '';
   if ($('membersDlg') && $('membersDlg').open) $('membersDlg').close();
   if ($('dlg') && $('dlg').open) $('dlg').close();
@@ -1427,6 +1428,11 @@ async function doLogin(silent = false) {
     refreshOnlineActiveShops();
     refreshActivityHistory(true);
     syncFromCloud(false, true);
+    // Hien OTA banner sau khi dang nhap thanh cong (neu co update)
+    if (latestOtaResult && latestOtaResult.hasUpdate) {
+      const banner = $('otaUpdateBanner');
+      if (banner) { updateOtaBannerUI(); banner.classList.remove('hidden'); }
+    }
     return true;
   }
 
@@ -1455,6 +1461,11 @@ async function doLogin(silent = false) {
     }
     refreshOnlineActiveShops();
     syncFromCloud(false, true);
+    // Hien OTA banner sau khi dang nhap thanh cong (neu co update)
+    if (latestOtaResult && latestOtaResult.hasUpdate) {
+      const banner = $('otaUpdateBanner');
+      if (banner) { updateOtaBannerUI(); banner.classList.remove('hidden'); }
+    }
     return true;
   }
 
@@ -1578,8 +1589,11 @@ async function checkAndUpdateOta(silent = true) {
     if (res.hasUpdate) {
       const banner = $('otaUpdateBanner');
       if (banner) {
-        updateOtaBannerUI();
-        banner.classList.remove('hidden');
+        // Chi hien banner khi da dang nhap, khong hien o man hinh dang nhap
+        if (currentUser) {
+          updateOtaBannerUI();
+          banner.classList.remove('hidden');
+        }
       }
       if (!silent) {
         if (isMember) {
