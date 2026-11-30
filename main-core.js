@@ -175,7 +175,7 @@ async function pushToCloudNow() {
           ''
         );
         if (cRes.status === 200) {
-          uploaded = true;
+          uploaded = true; 
           break;
         }
         await new Promise((r) => setTimeout(r, 80 * attempt));

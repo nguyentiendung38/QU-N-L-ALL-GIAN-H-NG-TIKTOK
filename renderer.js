@@ -1210,7 +1210,12 @@ async function syncFromCloud(force = false, silent = true, refreshActive = true)
         if ($('loginPass')) $('loginPass').value = '';
         if ($('loginUser')) $('loginUser').value = '';
         if ($('rememberLoginChk')) $('rememberLoginChk').checked = false;
-        alert('⚠️ Tài khoản của bạn đã bị Quản trị viên xóa khỏi hệ thống hoặc thay đổi mật khẩu.\nỨng dụng đã tự động đóng toàn bộ gian hàng và thoát.');
+        // Chi hien loi ngan gon, khong tiet lo ly do bi xoa hay doi mat khau
+        const errBox = $('loginError');
+        if (errBox) {
+          errBox.textContent = '❌ Lỗi xác thực tài khoản. Vui lòng đăng nhập lại.';
+          errBox.classList.remove('hidden');
+        }
         showLoginScreen();
         return false;
       }
