@@ -1,8 +1,8 @@
 {
-  "version": "2.1.81",
-  "buildNumber": 290,
+  "version": "2.1.82",
+  "buildNumber": 291,
   "updatedAt": "2026-12-23",
-  "notes": "Bo sung mo nhanh Ctrl+K, ghim shop len dau, bo dem thoi gian mo va canh bao mo trung shop",
+  "notes": "Thiet ke lai giao dien Quan ly thanh vien hien dai hon voi tim kiem, loc bo phan va trang thai online",
   "files": [
     "main.js",
     "main-core.js",

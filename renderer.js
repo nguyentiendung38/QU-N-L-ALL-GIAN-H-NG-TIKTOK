@@ -2882,6 +2882,7 @@ function renderMemberShopsChecklist(assignedShopIds = []) {
   shops.forEach((s) => {
     const lbl = document.createElement('label');
     lbl.className = 'shop-assign-item';
+    lbl.dataset.shopSearch = `${s.name || ''} ${s.group || ''} ${s.platform || ''}`.toLowerCase();
 
     const chk = document.createElement('input');
     chk.type = 'checkbox';
@@ -2902,6 +2903,23 @@ function renderMemberShopsChecklist(assignedShopIds = []) {
     box.appendChild(lbl);
   });
   updateSelectedShopCountInMemberModal();
+  if ($('mShopSearchInput')) {
+    const q = $('mShopSearchInput').value.trim().toLowerCase();
+    box.querySelectorAll('.shop-assign-item').forEach((lbl) => {
+      lbl.style.display = !q || (lbl.dataset.shopSearch || '').includes(q) ? 'flex' : 'none';
+    });
+  }
+}
+
+if ($('mShopSearchInput')) {
+  $('mShopSearchInput').oninput = () => {
+    const q = $('mShopSearchInput').value.trim().toLowerCase();
+    const box = $('mShopsChecklist');
+    if (!box) return;
+    box.querySelectorAll('.shop-assign-item').forEach((lbl) => {
+      lbl.style.display = !q || (lbl.dataset.shopSearch || '').includes(q) ? 'flex' : 'none';
+    });
+  };
 }
 
 let usernameManuallyEdited = false;
@@ -2969,7 +2987,9 @@ function resetMemberForm() {
   $('mColor').value = randomMemberColor();
   $('mSaveBtn').textContent = '💾 Lưu thành viên & Phân quyền';
   $('mCancelEditBtn').classList.add('hidden');
+  if ($('mShopSearchInput')) $('mShopSearchInput').value = '';
   renderMemberShopsChecklist([]);
+  renderMembersListModal();
 }
 
 function startEditMember(m) {
@@ -2989,14 +3009,38 @@ function startEditMember(m) {
   $('mColor').value = m.color || '#388bfd';
   $('mSaveBtn').textContent = '💾 Cập nhật thành viên';
   $('mCancelEditBtn').classList.remove('hidden');
+  if ($('mShopSearchInput')) $('mShopSearchInput').value = '';
   const assignedIds = getMemberShops(m.id).map((s) => s.id);
   renderMemberShopsChecklist(assignedIds);
+  renderMembersListModal();
   $('mName').focus();
 }
 
 function renderMembersListModal() {
   const box = $('membersListBox');
+  if (!box) return;
   box.innerHTML = '';
+
+  const deptCounts = { ALL: members.length, cskh: 0, vanhanh: 0, ads: 0, accounting: 0 };
+  members.forEach((m) => {
+    const mode = m.permMode || 'cskh';
+    if (deptCounts[mode] !== undefined) deptCounts[mode]++;
+  });
+  const selectedDepartment = $('memberDepartmentFilter') ? $('memberDepartmentFilter').value : 'ALL';
+  if ($('memberDeptPills')) {
+    const labels = {
+      ALL: `Tất cả (${deptCounts.ALL})`,
+      cskh: `💬 CSKH (${deptCounts.cskh})`,
+      vanhanh: `📦 Vận hành (${deptCounts.vanhanh})`,
+      ads: `📈 Ads (${deptCounts.ads})`,
+      accounting: `🧾 Kế toán (${deptCounts.accounting})`
+    };
+    $('memberDeptPills').querySelectorAll('.members-dept-pill').forEach((btn) => {
+      const dept = btn.dataset.dept;
+      if (labels[dept]) btn.textContent = labels[dept];
+      btn.classList.toggle('active', dept === selectedDepartment);
+    });
+  }
 
   if (!members.length) {
     $('membersTotalCount').textContent = '0';
@@ -3007,11 +3051,15 @@ function renderMembersListModal() {
     return;
   }
 
-  const selectedDepartment = $('memberDepartmentFilter').value;
-  const visibleMembers = selectedDepartment === 'ALL'
-    ? members
-    : members.filter((m) => (m.permMode || 'cskh') === selectedDepartment);
-  $('membersTotalCount').textContent = selectedDepartment === 'ALL'
+  const memberSearchQ = ($('memberSearchInput') && $('memberSearchInput').value || '').trim().toLowerCase();
+  const visibleMembers = members.filter((m) => {
+    if (selectedDepartment !== 'ALL' && (m.permMode || 'cskh') !== selectedDepartment) return false;
+    if (!memberSearchQ) return true;
+    const mShopsNames = getMemberShops(m.id).map((s) => s.name).join(' ');
+    const hay = [m.name, m.username, m.phone, mShopsNames].filter(Boolean).join(' ').toLowerCase();
+    return hay.includes(memberSearchQ);
+  });
+  $('membersTotalCount').textContent = selectedDepartment === 'ALL' && !memberSearchQ
     ? String(visibleMembers.length)
     : `${visibleMembers.length}/${members.length}`;
 
@@ -3019,7 +3067,9 @@ function renderMembersListModal() {
     const departmentName = getPermModeLabel(selectedDepartment);
     box.innerHTML =
       '<div style="text-align:center;color:var(--muted);padding:40px 16px;font-size:13px;border:1px dashed var(--line);border-radius:10px;">' +
-      `Không có thành viên thuộc bộ phận ${departmentName}.` +
+      (memberSearchQ
+        ? `Không tìm thấy thành viên khớp với "${memberSearchQ}".`
+        : `Không có thành viên thuộc bộ phận ${departmentName}.`) +
       '</div>';
     return;
   }
@@ -3029,9 +3079,14 @@ function renderMembersListModal() {
     const uname = m.username || slugUsername(m.name) || m.name;
     const upass = m.password || '123456';
     const pMode = m.permMode || 'cskh';
+    const onlineStatus = typeof getMemberOnlineStatus === 'function' ? getMemberOnlineStatus(m.id) : null;
+    const isOnline = Boolean(onlineStatus && onlineStatus.isOnline);
+    const onlineShopCount = isOnline && Array.isArray(onlineStatus.shopIds) ? onlineStatus.shopIds.length : 0;
 
     const card = document.createElement('div');
-    card.className = 'member-card';
+    card.className = 'member-card' +
+      (isOnline ? ' is-online' : '') +
+      (editingMemberId === m.id ? ' is-editing' : '');
 
     const head = document.createElement('div');
     head.className = 'member-card-head';
@@ -3040,6 +3095,11 @@ function renderMembersListModal() {
     av.className = 'member-avatar';
     av.style.background = m.color || '#388bfd';
     av.textContent = initials(m.name);
+
+    const onlineDot = document.createElement('span');
+    onlineDot.className = 'member-online-dot' + (isOnline ? ' online' : '');
+    onlineDot.title = isOnline ? `Đang Online (${onlineShopCount} shop đang mở)` : 'Đang Offline';
+    av.appendChild(onlineDot);
 
     const info = document.createElement('div');
     info.className = 'member-info';
@@ -3080,11 +3140,14 @@ function renderMembersListModal() {
     sub.className = 'member-sub';
     const shopeeCount = mShops.filter((shop) => shop.platform === 'shopee').length;
     const tiktokCount = mShops.length - shopeeCount;
-    sub.textContent = `Đang được phân công: ${mShops.length} shop (🎵 TikTok ${tiktokCount} • 🛒 Shopee ${shopeeCount})` +
+    const onlineLabel = isOnline
+      ? `🟢 Online (${onlineShopCount} shop đang mở)`
+      : '⚫ Offline';
+    sub.textContent = `${onlineLabel} • Phân công: ${mShops.length} shop (🎵 ${tiktokCount} • 🛒 ${shopeeCount})` +
       (m.phone ? ` • 📞 ${m.phone}` : '') +
       (pMode === 'accounting'
         ? ''
-        : (m.gmvExtensionEnabled === true ? ' • 🧩 GMV Max: Đã bật' : ' • 🧩 GMV Max: Đã tắt'));
+        : (m.gmvExtensionEnabled === true ? ' • 🧩 GMV Max: Bật' : ' • 🧩 GMV Max: Tắt'));
 
     info.append(nameRow, sub);
     head.append(av, info);
@@ -3225,6 +3288,7 @@ function renderMembersListModal() {
 }
 
 function openMembersDialog() {
+  if ($('memberSearchInput')) $('memberSearchInput').value = '';
   resetMemberForm();
   renderMembersListModal();
   $('membersDlg').showModal();
@@ -3235,6 +3299,19 @@ $('closeMembersDlgBtn').onclick = () => $('membersDlg').close();
 $('mCancelEditBtn').onclick = () => resetMemberForm();
 $('openLoginFromModalBtn').onclick = () => showLoginScreen();
 $('memberDepartmentFilter').onchange = () => renderMembersListModal();
+if ($('memberSearchInput')) {
+  $('memberSearchInput').oninput = () => renderMembersListModal();
+}
+if ($('memberDeptPills')) {
+  $('memberDeptPills').querySelectorAll('.members-dept-pill').forEach((btn) => {
+    btn.onclick = () => {
+      if ($('memberDepartmentFilter')) {
+        $('memberDepartmentFilter').value = btn.dataset.dept || 'ALL';
+      }
+      renderMembersListModal();
+    };
+  });
+}
 
 function openAdminPassDialog() {
   if (!authConfig) authConfig = { adminUser: 'admin', adminPass: '123456', requireLogin: true };
@@ -3329,6 +3406,23 @@ $('mSelectAllShopsBtn').onclick = () => {
     c.checked = true;
   });
   updateSelectedShopCountInMemberModal();
+  if ($('mShopSearchInput')) {
+    const q = $('mShopSearchInput').value.trim().toLowerCase();
+    box.querySelectorAll('.shop-assign-item').forEach((lbl) => {
+      lbl.style.display = !q || (lbl.dataset.shopSearch || '').includes(q) ? 'flex' : 'none';
+    });
+  }
+}
+
+if ($('mShopSearchInput')) {
+  $('mShopSearchInput').oninput = () => {
+    const q = $('mShopSearchInput').value.trim().toLowerCase();
+    const box = $('mShopsChecklist');
+    if (!box) return;
+    box.querySelectorAll('.shop-assign-item').forEach((lbl) => {
+      lbl.style.display = !q || (lbl.dataset.shopSearch || '').includes(q) ? 'flex' : 'none';
+    });
+  };
 };
 
 $('mClearAllShopsBtn').onclick = () => {
@@ -3336,6 +3430,23 @@ $('mClearAllShopsBtn').onclick = () => {
     c.checked = false;
   });
   updateSelectedShopCountInMemberModal();
+  if ($('mShopSearchInput')) {
+    const q = $('mShopSearchInput').value.trim().toLowerCase();
+    box.querySelectorAll('.shop-assign-item').forEach((lbl) => {
+      lbl.style.display = !q || (lbl.dataset.shopSearch || '').includes(q) ? 'flex' : 'none';
+    });
+  }
+}
+
+if ($('mShopSearchInput')) {
+  $('mShopSearchInput').oninput = () => {
+    const q = $('mShopSearchInput').value.trim().toLowerCase();
+    const box = $('mShopsChecklist');
+    if (!box) return;
+    box.querySelectorAll('.shop-assign-item').forEach((lbl) => {
+      lbl.style.display = !q || (lbl.dataset.shopSearch || '').includes(q) ? 'flex' : 'none';
+    });
+  };
 };
 
 $('mSaveBtn').onclick = async () => {
