@@ -39,6 +39,9 @@ let isDeptMonitorCollapsed = (function () {
 let isAdminDashboardCollapsed = (function () {
   try { return localStorage.getItem('adminDashboardCollapsed') === '1'; } catch { return false; }
 })();
+let isMemberDashboardCollapsed = (function () {
+  try { return localStorage.getItem('memberDashboardCollapsed') === '1'; } catch { return false; }
+})();
 let isShopListCollapsed = (function () {
   try { return localStorage.getItem('shopListCollapsed') === '1'; } catch { return false; }
 })();
@@ -895,7 +898,160 @@ function renderDeptMonitor() {
   }
 }
 
+function renderMemberDashboard() {
+  const container = $('memberDashboardSection');
+  if (!container) return;
+  if (!isMemberMode() || !currentUser || !currentUser.member) {
+    container.classList.add('hidden');
+    return;
+  }
+  container.classList.remove('hidden');
+
+  const m = currentUser.member;
+  const myKey = getMyUserKey();
+  const myShops = getMemberShops(m.id);
+  const myShopIds = new Set(myShops.map((s) => s.id));
+  const openShops = myShops.filter((s) => runningIds.has(s.id));
+  const tiktokCount = myShops.filter((s) => s.platform !== 'shopee').length;
+  const shopeeCount = myShops.length - tiktokCount;
+
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  const todayMs = startOfToday.getTime();
+  const myActivities = shopActivityLog.filter(
+    (ev) => ev && (ev.userKey === myKey || ev.userKey === m.id)
+  );
+  const todayOpenEvents = myActivities.filter(
+    (ev) => ev.action === 'open' && Number(ev.time) >= todayMs
+  );
+  const todayOpenedShopCount = new Set(todayOpenEvents.map((ev) => ev.shopId).filter(Boolean)).size;
+
+  const proxyErrorShops = myShops.filter((s) => proxyStatusMap.get(s.id)?.state === 'die');
+  const cloudStatus = activeCloudError
+    ? '<span class="dashboard-status error">⚠ Chưa đồng bộ Cloud</span>'
+    : '<span class="dashboard-status ok">☁ Online ổn định</span>';
+
+  const openRowsHtml = openShops.length
+    ? openShops.map((s) => {
+        const dur = formatOpenDuration(s.id).replace(/^ • /, '');
+        const durLabel = dur ? `Đã mở ${dur}` : 'Vừa mở';
+        const platformIcon = s.platform === 'shopee' ? '🛒' : '🎵';
+        return `
+          <div class="dashboard-activity-row" style="grid-template-columns:minmax(100px,1fr) auto auto;gap:8px;">
+            <span class="dashboard-activity-shop" title="${escapeHtml(s.name)}">${platformIcon} ${escapeHtml(s.name)}</span>
+            <span style="font-size:11.5px;color:#3fb950;white-space:nowrap;">🟢 ${escapeHtml(durLabel)}</span>
+            <span style="display:inline-flex;gap:4px;">
+              <button type="button" class="btn small member-dash-focus-btn" data-shop-id="${escapeHtml(s.id)}" style="padding:2px 7px;font-size:11px;" title="Đưa cửa sổ Chrome lên trước">⚡ Mở</button>
+              <button type="button" class="btn danger-outline small member-dash-close-btn" data-shop-id="${escapeHtml(s.id)}" style="padding:2px 7px;font-size:11px;" title="Đóng Chrome gian này">⏹</button>
+            </span>
+          </div>
+        `;
+      }).join('')
+    : '<div class="dashboard-empty">Bạn chưa mở gian hàng nào. Chọn gian hàng bên dưới hoặc nhấn <b>Ctrl + K</b> để mở nhanh.</div>';
+
+  const activityRowsHtml = myActivities.slice(0, 20).map((event) => {
+    const isOpen = event.action === 'open' || event.action === 'login';
+    const activityClass = event.action === 'proxy_check' ? '' : isOpen ? 'open' : 'close';
+    const actionLabel = {
+      open: 'Mở shop',
+      close: 'Đóng shop',
+      login: 'Đăng nhập',
+      logout: 'Đăng xuất',
+      proxy_check: 'Check Proxy'
+    }[event.action] || 'Hoạt động';
+    const shopLabel = [event.shopName || 'Hệ thống', event.details].filter(Boolean).join(' • ');
+    return `
+      <div class="dashboard-activity-row" style="grid-template-columns:78px minmax(90px,1fr) auto;">
+        <span class="dashboard-activity-action ${activityClass}">${actionLabel}</span>
+        <span class="dashboard-activity-shop" title="${escapeHtml(shopLabel)}">${escapeHtml(shopLabel)}</span>
+        <time>${escapeHtml(formatActivityTime(event.time))}</time>
+      </div>
+    `;
+  }).join('') || '<div class="dashboard-empty">Chưa có hoạt động nào được ghi nhận hôm nay.</div>';
+
+  container.innerHTML = `
+    <div class="admin-dashboard-header">
+      <div>
+        <div class="admin-dashboard-title">📊 Báo cáo làm việc — ${escapeHtml(m.name)}</div>
+        <div class="admin-dashboard-subtitle">Bộ phận ${escapeHtml(getPermModeLabel(m.permMode || 'cskh'))} • Theo dõi gian hàng đang mở & nhật ký cá nhân</div>
+      </div>
+      <div class="admin-dashboard-header-actions">
+        ${cloudStatus}
+        ${openShops.length > 0 ? '<button type="button" class="btn danger-outline small" id="memberDashCloseAllBtn">⏹ Đóng tất cả (' + openShops.length + ')</button>' : ''}
+        <button type="button" class="dept-toggle-btn" id="memberDashboardToggleBtn">${isMemberDashboardCollapsed ? '▾ Mở rộng' : '▴ Thu gọn'}</button>
+      </div>
+    </div>
+    <div class="admin-dashboard-body ${isMemberDashboardCollapsed ? 'collapsed' : ''}">
+      <div class="dashboard-stat-grid">
+        <div class="dashboard-stat-card">
+          <div class="dashboard-stat-label">Gian hàng được giao</div>
+          <div class="dashboard-stat-value">${myShops.length}</div>
+          <div class="dashboard-stat-sub">🎵 TikTok: ${tiktokCount} • 🛒 Shopee: ${shopeeCount}</div>
+        </div>
+        <div class="dashboard-stat-card">
+          <div class="dashboard-stat-label">Đang mở hiện tại</div>
+          <div class="dashboard-stat-value" style="color:${openShops.length ? '#3fb950' : 'var(--text)'};">${openShops.length} / ${myShops.length}</div>
+          <div class="dashboard-stat-sub">${openShops.length ? 'Chrome đang hoạt động' : 'Chưa có shop nào mở'}</div>
+        </div>
+        <div class="dashboard-stat-card">
+          <div class="dashboard-stat-label">Đã mở hôm nay</div>
+          <div class="dashboard-stat-value">${todayOpenedShopCount} shop</div>
+          <div class="dashboard-stat-sub">${todayOpenEvents.length} lượt mở trong ngày</div>
+        </div>
+        <div class="dashboard-stat-card">
+          <div class="dashboard-stat-label">Tình trạng Proxy</div>
+          <div class="dashboard-stat-value" style="color:${proxyErrorShops.length ? '#ff7b72' : '#3fb950'};">${proxyErrorShops.length ? proxyErrorShops.length + ' lỗi' : 'Ổn định'}</div>
+          <div class="dashboard-stat-sub">${proxyErrorShops.length ? 'Báo Admin kiểm tra Proxy' : 'Không có cảnh báo Proxy'}</div>
+        </div>
+      </div>
+
+      <div class="dashboard-bottom-grid">
+        <div class="dashboard-panel">
+          <div class="dashboard-panel-head">
+            <span>🟢 Gian hàng đang mở (${openShops.length})</span>
+          </div>
+          <div class="dashboard-activity-scroll">${openRowsHtml}</div>
+        </div>
+        <div class="dashboard-panel">
+          <div class="dashboard-panel-head">
+            <span>🕒 Nhật ký mở/đóng của bạn</span>
+          </div>
+          <div class="dashboard-activity-scroll">${activityRowsHtml}</div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  const toggleBtn = $('memberDashboardToggleBtn');
+  if (toggleBtn) {
+    toggleBtn.onclick = () => {
+      isMemberDashboardCollapsed = !isMemberDashboardCollapsed;
+      try { localStorage.setItem('memberDashboardCollapsed', isMemberDashboardCollapsed ? '1' : '0'); } catch {}
+      renderMemberDashboard();
+    };
+  }
+  const closeAllBtn = $('memberDashCloseAllBtn');
+  if (closeAllBtn) {
+    closeAllBtn.onclick = () => $('closeAllBtn') && $('closeAllBtn').click();
+  }
+  container.querySelectorAll('.member-dash-focus-btn').forEach((btn) => {
+    btn.onclick = () => {
+      const shop = myShops.find((s) => s.id === btn.dataset.shopId);
+      if (!shop) return;
+      const mode = shop.platform === 'shopee' ? 'seller' : getOpenActionForMode(getShopPermMode(shop));
+      openShop(shop, mode);
+    };
+  });
+  container.querySelectorAll('.member-dash-close-btn').forEach((btn) => {
+    btn.onclick = () => {
+      const shop = myShops.find((s) => s.id === btn.dataset.shopId);
+      if (shop) closeSingleShop(shop);
+    };
+  });
+}
+
 function renderAdminDashboard() {
+  renderMemberDashboard();
   const container = $('adminDashboardSection');
   if (!container) return;
   if (isMemberMode() || !currentUser) {
@@ -1381,6 +1537,7 @@ function showLoginScreen() {
   currentUser = null;
   document.body.classList.add('locked');
   if ($('otaUpdateBanner')) $('otaUpdateBanner').classList.add('hidden');
+  if ($('memberDashboardSection')) $('memberDashboardSection').classList.add('hidden');
   if ($('grid')) $('grid').innerHTML = '';
   if ($('membersDlg') && $('membersDlg').open) $('membersDlg').close();
   if ($('dlg') && $('dlg').open) $('dlg').close();
@@ -3625,6 +3782,7 @@ $('pickBrowserBtn').onclick = async () => {
   setInterval(() => {
     if (currentUser && runningIds.size > 0) {
       updateCardsRunningStatus();
+      if (isMemberMode()) renderMemberDashboard();
     }
   }, 30000);
   // Heartbeat dinh ky moi 4 giay de lien tuc lam moi trang thai Online & dong bo gian hang dang mo len Cloud

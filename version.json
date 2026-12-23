@@ -1,8 +1,8 @@
 {
-  "version": "2.1.83",
-  "buildNumber": 292,
+  "version": "2.1.84",
+  "buildNumber": 293,
   "updatedAt": "2026-12-23",
-  "notes": "Fix kiem tra cap nhat OTA bi bo sot do keyvalue 503 va kiem tra ngay sau khi dang nhap",
+  "notes": "Them Dashboard bao cao gian hang dang mo va nhat ky ca nhan cho giao dien nhan vien",
   "files": [
     "main.js",
     "main-core.js",
