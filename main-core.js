@@ -419,31 +419,48 @@ function getCurrentVersionInfo() {
 const GITHUB_RAW_BASE =
   'https://raw.githubusercontent.com/nguyentiendung38/QU-N-L-ALL-GIAN-H-NG-TIKTOK/main';
 
-ipcMain.handle('ota:check', async () => {
-  try {
-    const current = getCurrentVersionInfo();
-    const currentBuild = Number(current.buildNumber) || 0;
+async function fetchCloudOtaManifest() {
+  const cloudManifestUrl = `https://keyvalue.immanuel.co/api/KeyVal/GetValue/${DEFAULT_CLOUD_KEY}/otamanifest`;
+  let bbKey = '';
+  let remoteBuild = 0;
+  let commitSha = 'main';
 
-    // 1. Kiem tra Cloud OTA Manifest (nhanh, public, khong bi chan boi GitHub private repo)
-    const cloudManifestUrl = `https://keyvalue.immanuel.co/api/KeyVal/GetValue/${DEFAULT_CLOUD_KEY}/otamanifest`;
+  for (let attempt = 1; attempt <= 4; attempt++) {
     const mRes = await httpsReq(cloudManifestUrl, 'GET');
-    let bbKey = '';
-    let remoteBuild = 0;
-    let commitSha = 'main';
-    if (mRes.status === 200 && mRes.body) {
+    if (
+      mRes &&
+      mRes.status === 200 &&
+      mRes.body &&
+      !mRes.body.includes('Service Unavailable') &&
+      !mRes.body.includes('<html>')
+    ) {
       let rawM = '';
       try {
         rawM = JSON.parse(mRes.body) || '';
       } catch {
-        rawM = String(mRes.body).replace(/^"|"$/g, '');
+        rawM = String(mRes.body || '').replace(/^"|"$/g, '');
       }
       if (rawM && rawM.includes('-')) {
         const parts = rawM.split('-');
         bbKey = parts[0];
         remoteBuild = parseInt(parts[1], 10) || 0;
         commitSha = parts[2] || 'main';
+        if (remoteBuild > 0) break;
       }
     }
+    if (attempt < 4) await new Promise((r) => setTimeout(r, 150 * attempt));
+  }
+
+  return { bbKey, remoteBuild, commitSha };
+}
+
+ipcMain.handle('ota:check', async () => {
+  try {
+    const current = getCurrentVersionInfo();
+    const currentBuild = Number(current.buildNumber) || 0;
+
+    // 1. Kiem tra Cloud OTA Manifest (co retry chong 503)
+    const { bbKey, remoteBuild, commitSha } = await fetchCloudOtaManifest();
 
     if (remoteBuild > 0) {
       const hasUpdate = remoteBuild > currentBuild;
@@ -520,24 +537,8 @@ ipcMain.handle('ota:apply', async () => {
     let appliedVersion = '';
     let appliedNotes = '';
 
-    // 1. Uu tien tai bundle truc tiep tu Cloud OTA (nhanh trong 1 giay)
-    const cloudManifestUrl = `https://keyvalue.immanuel.co/api/KeyVal/GetValue/${DEFAULT_CLOUD_KEY}/otamanifest`;
-    const mRes = await httpsReq(cloudManifestUrl, 'GET');
-    let bbKey = '';
-    let commitSha = 'main';
-    if (mRes.status === 200 && mRes.body) {
-      let rawM = '';
-      try {
-        rawM = JSON.parse(mRes.body) || '';
-      } catch {
-        rawM = String(mRes.body).replace(/^"|"$/g, '');
-      }
-      if (rawM && rawM.includes('-')) {
-        const parts = rawM.split('-');
-        bbKey = parts[0];
-        commitSha = parts[2] || 'main';
-      }
-    }
+    // 1. Uu tien tai bundle truc tiep tu Cloud OTA (co retry chong 503)
+    const { bbKey, commitSha } = await fetchCloudOtaManifest();
 
     if (bbKey && bbKey !== 'github') {
       // Có bbKey bytebin hợp lệ — tải bundle nhanh từ bytebin

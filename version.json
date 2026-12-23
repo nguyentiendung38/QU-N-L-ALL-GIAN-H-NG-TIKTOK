@@ -1,8 +1,8 @@
 {
-  "version": "2.1.82",
-  "buildNumber": 291,
+  "version": "2.1.83",
+  "buildNumber": 292,
   "updatedAt": "2026-12-23",
-  "notes": "Thiet ke lai giao dien Quan ly thanh vien hien dai hon voi tim kiem, loc bo phan va trang thai online",
+  "notes": "Fix kiem tra cap nhat OTA bi bo sot do keyvalue 503 va kiem tra ngay sau khi dang nhap",
   "files": [
     "main.js",
     "main-core.js",

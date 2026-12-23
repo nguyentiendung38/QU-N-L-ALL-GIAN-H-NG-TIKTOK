@@ -1510,10 +1510,12 @@ async function doLogin(silent = false) {
     refreshOnlineActiveShops();
     refreshActivityHistory(true);
     syncFromCloud(false, true);
-    // Hien OTA banner sau khi dang nhap thanh cong (neu co update)
+    // Hien OTA banner sau khi dang nhap thanh cong (neu co update), hoac kiem tra ngay
     if (latestOtaResult && latestOtaResult.hasUpdate) {
       const banner = $('otaUpdateBanner');
       if (banner) { updateOtaBannerUI(); banner.classList.remove('hidden'); }
+    } else {
+      checkAndUpdateOta(true);
     }
     return true;
   }
@@ -1543,10 +1545,12 @@ async function doLogin(silent = false) {
     }
     refreshOnlineActiveShops();
     syncFromCloud(false, true);
-    // Hien OTA banner sau khi dang nhap thanh cong (neu co update)
+    // Hien OTA banner sau khi dang nhap thanh cong (neu co update), hoac kiem tra ngay
     if (latestOtaResult && latestOtaResult.hasUpdate) {
       const banner = $('otaUpdateBanner');
       if (banner) { updateOtaBannerUI(); banner.classList.remove('hidden'); }
+    } else {
+      checkAndUpdateOta(true);
     }
     return true;
   }
