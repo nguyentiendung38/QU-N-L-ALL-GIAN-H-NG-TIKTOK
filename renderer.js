@@ -12,6 +12,8 @@ let shops = [];
 let members = [];
 let authConfig = { adminUser: 'admin', adminPass: '123456', requireLogin: true };
 let runningIds = new Set();
+let shopOpenedAtMap = new Map();
+let pinnedShopIds = new Set();
 let onlineActiveUsers = {}; // { [userKey]: { who: string, role: string, isOnline: boolean, isRunning: boolean, shops: string[] } }
 let closingShopIds = new Set();
 let shopActivityLog = (function () {
@@ -244,7 +246,6 @@ function getActiveUsersDisplaySignature(users) {
 }
 
 async function refreshOnlineActiveShops(force = false) {
-  if (isMemberMode()) return { ok: false, error: 'Chỉ Admin mới tải được trạng thái toàn bộ nhân viên.' };
   if (activeRefreshPromise) {
     if (!force) return activeRefreshPromise;
     await activeRefreshPromise;
@@ -468,7 +469,71 @@ async function refreshActivityHistory(force = false) {
   }
 }
 
+function getPinnedStorageKey() {
+  const key = typeof getMyUserKey === 'function' ? getMyUserKey() : 'admin';
+  return 'pinnedShops_' + (key || 'admin');
+}
+
+function loadPinnedShops() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(getPinnedStorageKey()) || '[]');
+    pinnedShopIds = new Set(Array.isArray(raw) ? raw : []);
+  } catch {
+    pinnedShopIds = new Set();
+  }
+}
+
+function togglePinShop(shopId, shopName) {
+  if (pinnedShopIds.has(shopId)) {
+    pinnedShopIds.delete(shopId);
+    toast(`Đã bỏ ghim "${shopName || shopId}"`);
+  } else {
+    pinnedShopIds.add(shopId);
+    toast(`📌 Đã ghim "${shopName || shopId}" lên đầu danh sách`);
+  }
+  try {
+    localStorage.setItem(getPinnedStorageKey(), JSON.stringify(Array.from(pinnedShopIds)));
+  } catch {}
+  render();
+}
+
+function syncShopOpenTimes() {
+  const now = Date.now();
+  for (const id of runningIds) {
+    if (!shopOpenedAtMap.has(id)) shopOpenedAtMap.set(id, now);
+  }
+  for (const id of Array.from(shopOpenedAtMap.keys())) {
+    if (!runningIds.has(id)) shopOpenedAtMap.delete(id);
+  }
+}
+
+function formatOpenDuration(shopId) {
+  const startedAt = shopOpenedAtMap.get(shopId);
+  if (!startedAt) return '';
+  const mins = Math.floor((Date.now() - startedAt) / 60000);
+  if (mins < 1) return '';
+  if (mins < 60) return ` • ${mins}p`;
+  const hrs = Math.floor(mins / 60);
+  const rem = mins % 60;
+  return ` • ${hrs}g${rem ? ` ${rem}p` : ''}`;
+}
+
+function getShopOtherOpeners(shopId) {
+  const myKey = typeof getMyUserKey === 'function' ? getMyUserKey() : '';
+  const now = Date.now();
+  const openers = [];
+  for (const u of Object.values(onlineActiveUsers || {})) {
+    if (!u || !u.userKey || u.userKey === myKey) continue;
+    if (now - Number(u.time || 0) > 60000) continue;
+    if (Array.isArray(u.shopIds) && u.shopIds.includes(shopId)) {
+      openers.push(u.who || u.userName || u.userKey);
+    }
+  }
+  return openers;
+}
+
 function updateCardsRunningStatus() {
+  syncShopOpenTimes();
   const shopsById = new Map(shops.map((shop) => [shop.id, shop]));
   const cards = document.querySelectorAll('.card[data-shop-id]');
   cards.forEach((card) => {
@@ -483,12 +548,29 @@ function updateCardsRunningStatus() {
     const pill = card.querySelector('.status-pill');
     if (pill) {
       const statusClass = 'status-pill ' + (isLocalRunning ? 'running' : 'stopped');
-      const statusText = isLocalRunning ? 'Đang mở' : 'Đang đóng';
+      const statusText = isLocalRunning ? ('Đang mở' + formatOpenDuration(sid)) : 'Đang đóng';
       const statusTitle = isLocalRunning ? 'Đang mở Chrome trên máy này' : 'Chưa mở cửa sổ Chrome';
       if (pill.className !== statusClass) pill.className = statusClass;
       const statusTextEl = pill.querySelector('.status-txt');
       if (statusTextEl && statusTextEl.textContent !== statusText) statusTextEl.textContent = statusText;
       if (pill.title !== statusTitle) pill.title = statusTitle;
+    }
+
+    const metaRow = card.querySelector('.meta-row');
+    if (metaRow) {
+      const otherOpeners = getShopOtherOpeners(sid);
+      let conflictEl = metaRow.querySelector('.conflict-badge');
+      if (otherOpeners.length > 0 && !isLocalRunning) {
+        if (!conflictEl) {
+          conflictEl = document.createElement('span');
+          conflictEl.className = 'conflict-badge';
+          metaRow.appendChild(conflictEl);
+        }
+        conflictEl.textContent = `⚠️ ${otherOpeners.join(', ')} đang mở`;
+        conflictEl.title = 'Gian hàng này đang được mở trên máy khác. Cẩn thận tránh mở đè.';
+      } else if (conflictEl) {
+        conflictEl.remove();
+      }
     }
 
     const openButton = card.querySelector('.actions .btn.primary');
@@ -1746,7 +1828,7 @@ function getFilteredShops() {
   const q = searchQuery.trim().toLowerCase();
   const baseShops = getVisibleShopsForRole();
 
-  return baseShops.filter((s) => {
+  const matched = baseShops.filter((s) => {
     if (activePlatform !== 'ALL' && (s.platform || 'tiktok') !== activePlatform) return false;
     if (activeGroup === '__RUNNING__' && !isShopActive(s.id)) return false;
     if (activeGroup !== '__ALL__' && activeGroup !== '__RUNNING__') {
@@ -1761,6 +1843,13 @@ function getFilteredShops() {
     const memberNames = shopMembers.map((m) => `${m.name} ${m.role || ''}`).join(' ');
     const hay = [s.name, s.group, s.note, s.proxy, memberNames].filter(Boolean).join(' ').toLowerCase();
     return hay.includes(q);
+  });
+
+  if (pinnedShopIds.size === 0) return matched;
+  return matched.slice().sort((a, b) => {
+    const pa = pinnedShopIds.has(a.id) ? 1 : 0;
+    const pb = pinnedShopIds.has(b.id) ? 1 : 0;
+    return pb - pa;
   });
 }
 
@@ -1945,6 +2034,8 @@ function render() {
     return;
   }
   updateOtaBannerUI();
+  loadPinnedShops();
+  syncShopOpenTimes();
   applyRoleUI();
   renderMemberFilter();
   renderGroupTabs();
@@ -2022,11 +2113,12 @@ function render() {
   filtered.forEach((s) => {
     const isLocalRunning = runningIds.has(s.id);
     const isRunning = isLocalRunning;
+    const isPinned = pinnedShopIds.has(s.id);
     const shopMode = getShopPermMode(s); // 'cskh' | 'vanhanh' | 'ads'
 
     const card = document.createElement('div');
     card.dataset.shopId = s.id;
-    card.className = 'card' + (isRunning ? ' is-running' : '');
+    card.className = 'card' + (isRunning ? ' is-running' : '') + (isPinned ? ' is-pinned' : '');
 
     if (!isMemberMode()) {
       card.classList.add('is-draggable');
@@ -2120,7 +2212,7 @@ function render() {
     let statusText = 'Đang đóng';
     let statusTitle = 'Chưa mở cửa sổ Chrome';
     if (isLocalRunning) {
-      statusText = 'Đang mở';
+      statusText = 'Đang mở' + formatOpenDuration(s.id);
       statusTitle = 'Đang mở Chrome trên máy này';
     }
 
@@ -2128,11 +2220,30 @@ function render() {
     statusPill.innerHTML = `<span class="dot"></span><span class="status-txt">${statusText}</span>`;
     statusPill.title = statusTitle;
 
-    head.append(chk, av, headInfo, statusPill);
+    const pinBtn = document.createElement('button');
+    pinBtn.type = 'button';
+    pinBtn.className = 'pin-btn' + (isPinned ? ' active' : '');
+    pinBtn.textContent = '📌';
+    pinBtn.title = isPinned ? 'Bỏ ghim gian hàng này' : 'Ghim gian hàng lên đầu danh sách';
+    pinBtn.onclick = (e) => {
+      e.stopPropagation();
+      togglePinShop(s.id, s.name);
+    };
+
+    head.append(chk, av, headInfo, pinBtn, statusPill);
 
     // Hang hien thi Thanh vien + Group + Proxy
     const metaRow = document.createElement('div');
     metaRow.className = 'meta-row';
+
+    const otherOpeners = !isLocalRunning ? getShopOtherOpeners(s.id) : [];
+    if (otherOpeners.length > 0) {
+      const conflictEl = document.createElement('span');
+      conflictEl.className = 'conflict-badge';
+      conflictEl.textContent = `⚠️ ${otherOpeners.join(', ')} đang mở`;
+      conflictEl.title = 'Gian hàng này đang được mở trên máy khác. Cẩn thận tránh mở đè.';
+      metaRow.appendChild(conflictEl);
+    }
 
     const displayMembers = isMemberMode()
       ? [currentUser.member]
@@ -2348,6 +2459,19 @@ function render() {
 }
 
 async function openShop(s, which) {
+  // Canh bao neu gian dang duoc nguoi khac mo tren may khac
+  if (!runningIds.has(s.id)) {
+    const otherOpeners = getShopOtherOpeners(s.id);
+    if (otherOpeners.length > 0) {
+      const okConflict = confirm(
+        `⚠️ Gian "${s.name}" hiện đang được ${otherOpeners.join(', ')} mở trên máy khác!\n\n` +
+        `Mở đè cùng lúc có thể gây xung đột phiên đăng nhập Seller.\n` +
+        `Bạn vẫn muốn mở chứ?`
+      );
+      if (!okConflict) return;
+    }
+  }
+
   // Neu gian chua mo va co cau hinh Proxy, tu dong kiem tra Proxy truoc khi mo
   if (!runningIds.has(s.id) && s.proxy && String(s.proxy).trim()) {
     const proxyStatus = proxyStatusMap.get(s.id);
@@ -3373,10 +3497,21 @@ $('pickBrowserBtn').onclick = async () => {
   setInterval(() => {
     syncFromCloud(false, true);
   }, 15000);
-  // Dong bo trang thai mo/dong gian hang Online moi 3 giay (nhanh, Admin thay ngay va tranh qua tai Cloud)
+  // Dong bo trang thai mo/dong gian hang Online moi 3 giay (Admin) hoac 6 giay (Nhan vien kiem tra trung shop)
+  let activeTick = 0;
   setInterval(() => {
-    if (currentUser && !isMemberMode()) refreshOnlineActiveShops();
+    if (!currentUser) return;
+    activeTick++;
+    if (!isMemberMode() || activeTick % 2 === 0) {
+      refreshOnlineActiveShops();
+    }
   }, 3000);
+  // Cap nhat bo dem thoi gian mo shop moi 30 giay
+  setInterval(() => {
+    if (currentUser && runningIds.size > 0) {
+      updateCardsRunningStatus();
+    }
+  }, 30000);
   // Heartbeat dinh ky moi 4 giay de lien tuc lam moi trang thai Online & dong bo gian hang dang mo len Cloud
   setInterval(async () => {
     if (!currentUser) return;
@@ -3411,3 +3546,148 @@ window.addEventListener('beforeunload', () => {
     } catch {}
   }
 });
+
+// ---- TIM KIEM & MO NHANH GIAN HANG (CTRL + K) ----
+(function initQuickSearchPalette() {
+  const overlay = $('quickSearchOverlay');
+  const input = $('quickSearchInput');
+  const listEl = $('quickSearchList');
+  const hintEl = $('quickSearchHint');
+  const openBtn = $('quickSearchBtn');
+  if (!overlay || !input || !listEl) return;
+
+  let activeIndex = 0;
+  let currentMatches = [];
+
+  function getActionModeForShop(s) {
+    if (s.platform === 'shopee') return 'seller';
+    if (isMemberMode()) return getOpenActionForMode(getShopPermMode(s));
+    return 'tiktok';
+  }
+
+  function renderResults() {
+    const q = input.value.trim().toLowerCase();
+    const visible = getVisibleShopsForRole();
+    const sorted = visible.slice().sort((a, b) => (pinnedShopIds.has(b.id) ? 1 : 0) - (pinnedShopIds.has(a.id) ? 1 : 0));
+    currentMatches = sorted.filter((s) => {
+      if (!q) return true;
+      const memberNames = getShopMembers(s).map((m) => m.name).join(' ');
+      const hay = [s.name, s.group, s.note, memberNames].filter(Boolean).join(' ').toLowerCase();
+      return hay.includes(q);
+    }).slice(0, 30);
+
+    if (activeIndex >= currentMatches.length) activeIndex = Math.max(0, currentMatches.length - 1);
+    if (hintEl) hintEl.textContent = `${currentMatches.length} gian hàng`;
+
+    listEl.innerHTML = '';
+    if (!currentMatches.length) {
+      const empty = document.createElement('div');
+      empty.style.cssText = 'padding:18px;text-align:center;color:var(--muted);font-size:13px;';
+      empty.textContent = 'Không tìm thấy gian hàng phù hợp.';
+      listEl.appendChild(empty);
+      return;
+    }
+
+    currentMatches.forEach((s, idx) => {
+      const isRun = runningIds.has(s.id);
+      const isPin = pinnedShopIds.has(s.id);
+      const otherOpeners = !isRun ? getShopOtherOpeners(s.id) : [];
+
+      const item = document.createElement('div');
+      item.className = 'quick-search-item' + (idx === activeIndex ? ' active' : '');
+
+      const main = document.createElement('div');
+      main.className = 'quick-search-item-main';
+      const dot = document.createElement('span');
+      dot.style.cssText = `width:10px;height:10px;border-radius:50%;flex-shrink:0;background:${s.color || '#0f9d94'};`;
+      const info = document.createElement('div');
+      info.style.minWidth = '0';
+      const name = document.createElement('div');
+      name.className = 'quick-search-item-name';
+      name.textContent = `${isPin ? '📌 ' : ''}${s.name}`;
+      const sub = document.createElement('div');
+      sub.className = 'quick-search-item-sub';
+      const subParts = [
+        s.platform === 'shopee' ? 'Shopee' : 'TikTok',
+        s.group ? `Nhóm: ${s.group}` : '',
+        otherOpeners.length ? `⚠️ ${otherOpeners.join(', ')} đang mở` : ''
+      ].filter(Boolean);
+      sub.textContent = subParts.join(' • ');
+      info.append(name, sub);
+      main.append(dot, info);
+
+      const status = document.createElement('span');
+      status.style.cssText = `font-size:12px;font-weight:600;white-space:nowrap;color:${isRun ? '#3fb950' : 'var(--muted)'};`;
+      status.textContent = isRun ? `🟢 Đang mở${formatOpenDuration(s.id)}` : 'Mở ngay ↵';
+
+      item.append(main, status);
+      item.onmouseenter = () => {
+        activeIndex = idx;
+        Array.from(listEl.children).forEach((el, i) => el.classList.toggle('active', i === activeIndex));
+      };
+      item.onclick = () => {
+        closePalette();
+        openShop(s, getActionModeForShop(s));
+      };
+      listEl.appendChild(item);
+    });
+  }
+
+  function openPalette() {
+    if (!currentUser) return;
+    overlay.classList.remove('hidden');
+    overlay.setAttribute('aria-hidden', 'false');
+    input.value = '';
+    activeIndex = 0;
+    renderResults();
+    setTimeout(() => input.focus(), 10);
+  }
+
+  function closePalette() {
+    overlay.classList.add('hidden');
+    overlay.setAttribute('aria-hidden', 'true');
+  }
+
+  if (openBtn) openBtn.onclick = openPalette;
+  overlay.onclick = (e) => {
+    if (e.target === overlay) closePalette();
+  };
+  input.oninput = () => {
+    activeIndex = 0;
+    renderResults();
+  };
+  input.onkeydown = (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      closePalette();
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (currentMatches.length) {
+        activeIndex = (activeIndex + 1) % currentMatches.length;
+        renderResults();
+      }
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (currentMatches.length) {
+        activeIndex = (activeIndex - 1 + currentMatches.length) % currentMatches.length;
+        renderResults();
+      }
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const target = currentMatches[activeIndex];
+      if (target) {
+        closePalette();
+        openShop(target, getActionModeForShop(target));
+      }
+    }
+  };
+
+  window.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      if (!currentUser) return;
+      e.preventDefault();
+      if (overlay.classList.contains('hidden')) openPalette();
+      else closePalette();
+    }
+  });
+})();

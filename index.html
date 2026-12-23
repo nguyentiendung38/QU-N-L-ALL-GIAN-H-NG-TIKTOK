@@ -1387,6 +1387,146 @@
     }
     .dashboard-activity-user { display: none; }
   }
+
+  /* Ghim shop yeu thich */
+  .card.is-pinned {
+    border-color: rgba(242, 184, 75, 0.55);
+    box-shadow: 0 0 0 1px rgba(242, 184, 75, 0.16);
+  }
+  .pin-btn {
+    background: transparent;
+    border: 1px solid transparent;
+    color: var(--muted);
+    cursor: pointer;
+    border-radius: 6px;
+    padding: 3px 6px;
+    font-size: 13px;
+    line-height: 1;
+    transition: all .15s ease;
+    flex-shrink: 0;
+  }
+  .pin-btn:hover {
+    background: #21262d;
+    color: var(--text);
+  }
+  .pin-btn.active {
+    color: #f2b84b;
+    background: rgba(242, 184, 75, 0.14);
+    border-color: rgba(242, 184, 75, 0.4);
+  }
+
+  /* Canh bao mo trung shop */
+  .conflict-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 8px;
+    border-radius: 6px;
+    font-size: 11.5px;
+    font-weight: 600;
+    background: rgba(242, 153, 74, 0.16);
+    border: 1px solid rgba(242, 153, 74, 0.45);
+    color: #ffb86c;
+  }
+
+  /* Nut Ctrl+K & Command Palette */
+  .kbd-chip {
+    font-size: 11px;
+    padding: 1px 6px;
+    border-radius: 5px;
+    background: #0f1216;
+    border: 1px solid #30363d;
+    color: var(--muted);
+    font-family: ui-monospace, monospace;
+  }
+  .quick-search-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 9500;
+    background: rgba(6, 9, 13, 0.72);
+    backdrop-filter: blur(4px);
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding-top: 10vh;
+  }
+  .quick-search-overlay.hidden { display: none; }
+  .quick-search-box {
+    width: 560px;
+    max-width: 94vw;
+    background: #161b22;
+    border: 1px solid #30363d;
+    border-radius: 12px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+    overflow: hidden;
+  }
+  .quick-search-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 14px;
+    border-bottom: 1px solid #262c36;
+  }
+  .quick-search-head input {
+    flex: 1;
+    background: transparent;
+    border: none;
+    color: var(--text);
+    font-size: 14.5px;
+    outline: none;
+  }
+  .quick-search-list {
+    max-height: 360px;
+    overflow-y: auto;
+    padding: 6px;
+  }
+  .quick-search-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 11px;
+    border-radius: 8px;
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: background .1s ease;
+  }
+  .quick-search-item:hover,
+  .quick-search-item.active {
+    background: #1f2631;
+    border-color: rgba(15, 157, 148, 0.45);
+  }
+  .quick-search-item-main {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .quick-search-item-name {
+    font-weight: 600;
+    font-size: 13.5px;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .quick-search-item-sub {
+    font-size: 11.5px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .quick-search-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 14px;
+    border-top: 1px solid #262c36;
+    font-size: 11.5px;
+    color: var(--muted);
+    background: #12161c;
+  }
 </style>
 </head>
 <body class="locked">
@@ -1445,6 +1585,9 @@
     <h1>MultiShop</h1>
     <div class="stats-badge" id="statsBadge">Tổng: <b>0</b> gian • <span class="open-count">🟢 0 đang mở</span></div>
   </div>
+  <button class="btn small" id="quickSearchBtn" type="button" title="Tìm và mở nhanh gian hàng (Ctrl + K)">
+    🔍 Mở nhanh <span class="kbd-chip">Ctrl+K</span>
+  </button>
   <div class="spacer"></div>
   <button class="btn small success hidden" id="backToAdminBtn" title="Quay trở lại quyền Quản trị viên (Admin)">👑 Về lại Admin</button>
   <button class="btn primary" id="addBtn">+ Thêm Shop</button>
@@ -1789,6 +1932,21 @@
     <button class="btn primary" id="closeSettingsBtn">Đóng</button>
   </div>
 </dialog>
+
+<div id="quickSearchOverlay" class="quick-search-overlay hidden" aria-hidden="true">
+  <div class="quick-search-box" role="dialog" aria-label="Tìm và mở nhanh gian hàng">
+    <div class="quick-search-head">
+      <span style="font-size:15px;">🔍</span>
+      <input type="text" id="quickSearchInput" placeholder="Gõ tên gian hàng, nhóm hoặc nhân viên để mở nhanh...">
+      <span class="kbd-chip">Esc</span>
+    </div>
+    <div id="quickSearchList" class="quick-search-list"></div>
+    <div class="quick-search-foot">
+      <span>↑↓ Di chuyển • Enter Mở / Đóng gian</span>
+      <span id="quickSearchHint"></span>
+    </div>
+  </div>
+</div>
 
 <script src="renderer.js"></script>
 </body>
